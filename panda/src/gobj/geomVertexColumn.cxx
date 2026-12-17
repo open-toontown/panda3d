@@ -101,7 +101,12 @@ set_column_alignment(int column_alignment) {
  */
 void GeomVertexColumn::
 output(std::ostream &out) const {
-  out << *get_name() << "(" << get_num_components();
+  if (_name != nullptr) {
+    out << *_name;
+  } else {
+    out << "(null)";
+  }
+  out << "(" << get_num_components();
   switch (get_numeric_type()) {
   case NT_uint8:
   case NT_int8:
@@ -153,7 +158,12 @@ output(std::ostream &out) const {
  */
 void GeomVertexColumn::
 setup() {
-  nassertv(_num_components > 0 && _start >= 0);
+  if (_packer != nullptr) {
+    delete _packer;
+    _packer = nullptr;
+  }
+
+  nassertv_always(_num_components > 0 && _start >= 0);
 
   _num_values = _num_components;
 
@@ -195,14 +205,18 @@ setup() {
     _component_bytes = 8;  // sizeof(PN_float64)
     break;
 
-  case NT_stdfloat:
-    nassertv(false);
-    break;
-
   case NT_packed_ufloat:
     _component_bytes = 4;  // sizeof(uint32_t)
     _num_values *= 3;
     break;
+
+  case NT_stdfloat:
+  default:
+    _component_bytes = 1;
+    gobj_cat.error()
+      << "Invalid numeric type " << (int)_numeric_type << " for column\n";
+    nassertv(false);
+    return;
   }
 
   if (_num_elements == 0) {
@@ -228,7 +242,6 @@ setup() {
   }
   _total_bytes = _element_stride * _num_elements;
 
-  delete _packer;
   _packer = make_packer();
   _packer->_column = this;
 }
@@ -4494,10 +4507,10 @@ set_data4f(unsigned char *pointer, const LVecBase4f &data) {
   // when packing an argb, we want to make sure we cap the input values at 1
   // since going above one will cause the value to be truncated.
   *(uint32_t *)pointer = GeomVertexData::pack_abcd
-    ((unsigned int)(min(max(data[3], 0.0f), 1.0f) * 255.0f),
-     (unsigned int)(min(max(data[0], 0.0f), 1.0f) * 255.0f),
-     (unsigned int)(min(max(data[1], 0.0f), 1.0f) * 255.0f),
-     (unsigned int)(min(max(data[2], 0.0f), 1.0f) * 255.0f));
+    ((unsigned int)(std::clamp(data[3], 0.0f, 1.0f) * 255.0f),
+     (unsigned int)(std::clamp(data[0], 0.0f, 1.0f) * 255.0f),
+     (unsigned int)(std::clamp(data[1], 0.0f, 1.0f) * 255.0f),
+     (unsigned int)(std::clamp(data[2], 0.0f, 1.0f) * 255.0f));
 }
 
 /**
@@ -4508,10 +4521,10 @@ set_data4d(unsigned char *pointer, const LVecBase4d &data) {
   // when packing an argb, we want to make sure we cap the input values at 1
   // since going above one will cause the value to be truncated.
   *(uint32_t *)pointer = GeomVertexData::pack_abcd
-    ((unsigned int)(min(max(data[3], 0.0), 1.0) * 255.0),
-     (unsigned int)(min(max(data[0], 0.0), 1.0) * 255.0),
-     (unsigned int)(min(max(data[1], 0.0), 1.0) * 255.0),
-     (unsigned int)(min(max(data[2], 0.0), 1.0) * 255.0));
+    ((unsigned int)(std::clamp(data[3], 0.0, 1.0) * 255.0),
+     (unsigned int)(std::clamp(data[0], 0.0, 1.0) * 255.0),
+     (unsigned int)(std::clamp(data[1], 0.0, 1.0) * 255.0),
+     (unsigned int)(std::clamp(data[2], 0.0, 1.0) * 255.0));
 }
 
 /**
@@ -4541,10 +4554,10 @@ get_data4d(const unsigned char *pointer) {
  */
 void GeomVertexColumn::Packer_rgba_uint8_4::
 set_data4f(unsigned char *pointer, const LVecBase4f &data) {
-  pointer[0] = (unsigned int)(min(max(data[0], 0.0f), 1.0f) * 255.0f);
-  pointer[1] = (unsigned int)(min(max(data[1], 0.0f), 1.0f) * 255.0f);
-  pointer[2] = (unsigned int)(min(max(data[2], 0.0f), 1.0f) * 255.0f);
-  pointer[3] = (unsigned int)(min(max(data[3], 0.0f), 1.0f) * 255.0f);
+  pointer[0] = (unsigned int)(std::clamp(data[0], 0.0f, 1.0f) * 255.0f);
+  pointer[1] = (unsigned int)(std::clamp(data[1], 0.0f, 1.0f) * 255.0f);
+  pointer[2] = (unsigned int)(std::clamp(data[2], 0.0f, 1.0f) * 255.0f);
+  pointer[3] = (unsigned int)(std::clamp(data[3], 0.0f, 1.0f) * 255.0f);
 }
 
 /**
@@ -4552,10 +4565,10 @@ set_data4f(unsigned char *pointer, const LVecBase4f &data) {
  */
 void GeomVertexColumn::Packer_rgba_uint8_4::
 set_data4d(unsigned char *pointer, const LVecBase4d &data) {
-  pointer[0] = (unsigned int)(min(max(data[0], 0.0), 1.0) * 255.0);
-  pointer[1] = (unsigned int)(min(max(data[1], 0.0), 1.0) * 255.0);
-  pointer[2] = (unsigned int)(min(max(data[2], 0.0), 1.0) * 255.0);
-  pointer[3] = (unsigned int)(min(max(data[3], 0.0), 1.0) * 255.0);
+  pointer[0] = (unsigned int)(std::clamp(data[0], 0.0, 1.0) * 255.0);
+  pointer[1] = (unsigned int)(std::clamp(data[1], 0.0, 1.0) * 255.0);
+  pointer[2] = (unsigned int)(std::clamp(data[2], 0.0, 1.0) * 255.0);
+  pointer[3] = (unsigned int)(std::clamp(data[3], 0.0, 1.0) * 255.0);
 }
 
 /**

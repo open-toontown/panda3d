@@ -13,7 +13,7 @@ jobs:
         profile:
         - ubuntu-bionic-double-standard-unity-makefile
         - ubuntu-bionic-coverage-ninja
-        #- macos-coverage-unity-xcode
+        - macos-coverage-unity-xcode
         - macos-nometa-standard-makefile
         - windows-standard-unity-msvc
         - windows-nopython-nometa-standard-msvc
@@ -43,16 +43,16 @@ jobs:
           double: NO
           asan: YES
 
-        #- profile: macos-coverage-unity-xcode
-        #  os: macOS-15
-        #  config: Coverage
-        #  unity: YES
-        #  generator: Xcode
-        #  compiler: Default
-        #  metalibs: YES
-        #  python: YES
-        #  eigen: NO
-        #  double: NO
+        - profile: macos-coverage-unity-xcode
+          os: macOS-15
+          config: Coverage
+          unity: YES
+          generator: Xcode
+          compiler: Default
+          metalibs: YES
+          python: YES
+          eigen: NO
+          double: NO
 
         - profile: macos-nometa-standard-makefile
           os: macOS-15
@@ -91,7 +91,7 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 10
 
@@ -101,10 +101,10 @@ jobs:
     - name: Install dependencies (macOS)
       if: runner.os == 'macOS'
       run: |
-        curl -O https://www.panda3d.org/download/panda3d-1.10.15/panda3d-1.10.15-tools-mac.tar.gz
-        tar -xf panda3d-1.10.15-tools-mac.tar.gz
-        mv panda3d-1.10.15/thirdparty thirdparty
-        rmdir panda3d-1.10.15
+        curl -O https://www.panda3d.org/download/panda3d-1.10.16/panda3d-1.10.16-tools-mac.tar.gz
+        tar -xf panda3d-1.10.16-tools-mac.tar.gz
+        mv panda3d-1.10.16/thirdparty thirdparty
+        rmdir panda3d-1.10.16
 
         # Temporary hack so that pzip can run, since we are about to remove Cg anyway.
         install_name_tool -id "$(pwd)/thirdparty/darwin-libs-a/nvidiacg/lib/libCg.dylib" thirdparty/darwin-libs-a/nvidiacg/lib/libCg.dylib
@@ -123,31 +123,31 @@ jobs:
         sudo apt-get install
         build-essential ninja-build clang llvm ccache
         bison flex
-        libeigen3-dev libfreetype6-dev libgl1-mesa-dev libjpeg-dev libode-dev
+        libeigen3-dev libfreetype6-dev libjpeg-dev libode-dev
         libopenal-dev libpng-dev libssl-dev libvorbis-dev libx11-dev
         libxcursor-dev libxrandr-dev nvidia-cg-toolkit zlib1g-dev
+        libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri mesa-utils-extra
         python3-setuptools python3-tk
 
     - name: Cache dependencies (Windows)
       if: runner.os == 'Windows'
-      uses: actions/cache@v5
+      uses: actions/cache@v6
       with:
         path: thirdparty
-        key: ci-cmake-${{ runner.OS }}-thirdparty-v1.10.15-r1
+        key: ci-cmake-${{ runner.OS }}-thirdparty-v1.10.16-r1
     - name: Install dependencies (Windows)
       if: runner.os == 'Windows'
-      shell: powershell
+      shell: bash
       run: |
-        if (!(Test-Path thirdparty/win-libs-vc14-x64)) {
-          $wc = New-Object System.Net.WebClient
-          $wc.DownloadFile("https://www.panda3d.org/download/panda3d-1.10.15/panda3d-1.10.15-tools-win64.zip", "thirdparty-tools.zip")
-          Expand-Archive -Path thirdparty-tools.zip
-          Move-Item -Path thirdparty-tools/panda3d-1.10.15/thirdparty -Destination .
-        }
+        if [ ! -d thirdparty/win-libs-vc14-x64 ]; then
+          curl --retry 5 --retry-delay 10 --retry-all-errors -fLo thirdparty-tools.zip "https://www.panda3d.org/download/panda3d-1.10.16/panda3d-1.10.16-tools-win64.zip"
+          7z x -othirdparty-tools thirdparty-tools.zip > /dev/null
+          mv thirdparty-tools/panda3d-1.10.16/thirdparty .
+        fi
 
     - name: ccache (non-Windows)
       if: runner.os != 'Windows'
-      uses: actions/cache@v5
+      uses: actions/cache@v6
       with:
         path: ccache
         key: ci-cmake-ccache-${{ matrix.profile }}
@@ -192,6 +192,16 @@ jobs:
 
         echo "$PWD/bin" >> $GITHUB_PATH
 
+    - name: Configure headless OpenGL
+      if: matrix.os == 'ubuntu-24.04'
+      run: |
+        echo "LIBGL_ALWAYS_SOFTWARE=1" >> $GITHUB_ENV
+        echo "EGL_PLATFORM=surfaceless" >> $GITHUB_ENV
+        echo "EGL_LOG_LEVEL=debug" >> $GITHUB_ENV
+        mkdir -p build/etc/panda3d
+        echo "load-display p3headlessgl" >> build/etc/panda3d/10_ci.prc
+        eglinfo || true
+
     - name: Build (no Python)
       if: contains(matrix.python, 'NO')
       # BEGIN A
@@ -201,7 +211,7 @@ jobs:
 
     - name: Setup Python (Python 3.8)
       if: contains(matrix.python, 'YES')
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: '3.8'
     - name: Configure (Python 3.8)
@@ -234,7 +244,7 @@ jobs:
 
     - name: Setup Python (Python 3.9)
       if: contains(matrix.python, 'YES')
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: '3.9'
     - name: Configure (Python 3.9)
@@ -262,12 +272,12 @@ jobs:
         PYTHON_EXECUTABLE=$(grep 'Python_EXECUTABLE:' CMakeCache.txt | sed 's/.*=//')
         $PYTHON_EXECUTABLE -m pip install -r ../requirements-test.txt
         export COVERAGE_FILE=.coverage.$RANDOM LLVM_PROFILE_FILE=$PWD/pid-%p.profraw
-        run_pytest ../tests --cov=.
+        run_pytest --no-cxx-tests ../tests --cov=.
       # END B
 
     - name: Setup Python (Python 3.10)
       if: contains(matrix.python, 'YES')
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: '3.10'
     - name: Configure (Python 3.10)
@@ -295,12 +305,12 @@ jobs:
         PYTHON_EXECUTABLE=$(grep 'Python_EXECUTABLE:' CMakeCache.txt | sed 's/.*=//')
         $PYTHON_EXECUTABLE -m pip install -r ../requirements-test.txt
         export COVERAGE_FILE=.coverage.$RANDOM LLVM_PROFILE_FILE=$PWD/pid-%p.profraw
-        run_pytest ../tests --cov=.
+        run_pytest --no-cxx-tests ../tests --cov=.
       # END B
 
     - name: Setup Python (Python 3.11)
       if: contains(matrix.python, 'YES')
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: '3.11'
     - name: Configure (Python 3.11)
@@ -328,12 +338,12 @@ jobs:
         PYTHON_EXECUTABLE=$(grep 'Python_EXECUTABLE:' CMakeCache.txt | sed 's/.*=//')
         $PYTHON_EXECUTABLE -m pip install -r ../requirements-test.txt
         export COVERAGE_FILE=.coverage.$RANDOM LLVM_PROFILE_FILE=$PWD/pid-%p.profraw
-        run_pytest ../tests --cov=.
+        run_pytest --no-cxx-tests ../tests --cov=.
       # END B
 
     - name: Setup Python (Python 3.12)
       if: contains(matrix.python, 'YES')
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: '3.12'
     - name: Configure (Python 3.12)
@@ -361,7 +371,7 @@ jobs:
         PYTHON_EXECUTABLE=$(grep 'Python_EXECUTABLE:' CMakeCache.txt | sed 's/.*=//')
         $PYTHON_EXECUTABLE -m pip install -r ../requirements-test.txt
         export COVERAGE_FILE=.coverage.$RANDOM LLVM_PROFILE_FILE=$PWD/pid-%p.profraw
-        run_pytest ../tests --cov=.
+        run_pytest --no-cxx-tests ../tests --cov=.
       # END B
 
     - name: Show ASan errors
@@ -407,20 +417,27 @@ jobs:
         os: [ubuntu-24.04, windows-2022, macOS-15]
     runs-on: ${{ matrix.os }}
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
     - name: Install dependencies (Ubuntu)
       if: matrix.os == 'ubuntu-24.04'
       run: |
         sudo apt-get update
-        sudo apt-get install build-essential bison flex libfreetype6-dev libgl1-mesa-dev libjpeg-dev libode-dev libopenal-dev libpng-dev libssl-dev libvorbis-dev libx11-dev libxcursor-dev libxrandr-dev nvidia-cg-toolkit zlib1g-dev
+        sudo apt-get install build-essential bison flex libfreetype6-dev libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri mesa-utils-extra libjpeg-dev libode-dev libopenal-dev libpng-dev libssl-dev libvorbis-dev libx11-dev libxcursor-dev libxrandr-dev nvidia-cg-toolkit zlib1g-dev
+    - name: Cache thirdparty packages (Windows)
+      if: runner.os == 'Windows'
+      uses: actions/cache@v6
+      with:
+        path: thirdparty
+        key: ci-makepanda-${{ runner.OS }}-thirdparty-v1.10.17
     - name: Get thirdparty packages (Windows)
       if: runner.os == 'Windows'
-      shell: powershell
+      shell: bash
       run: |
-        $wc = New-Object System.Net.WebClient
-        $wc.DownloadFile("https://www.panda3d.org/download/panda3d-1.10.16/panda3d-1.10.16-tools-win64.zip", "thirdparty-tools.zip")
-        Expand-Archive -Path thirdparty-tools.zip
-        Move-Item -Path thirdparty-tools/panda3d-1.10.16/thirdparty -Destination .
+        if [ ! -d thirdparty/win-libs-vc14-x64 ]; then
+          curl --retry 5 --retry-delay 10 --retry-all-errors -fLo thirdparty-tools.zip "https://www.panda3d.org/download/panda3d-1.10.17/panda3d-1.10.17-tools-win64.zip"
+          7z x -othirdparty-tools thirdparty-tools.zip > /dev/null
+          mv thirdparty-tools/panda3d-1.10.17/thirdparty .
+        fi
     - name: Get thirdparty packages (macOS)
       if: runner.os == 'macOS'
       run: |
@@ -429,13 +446,53 @@ jobs:
         mv panda3d-1.10.16/thirdparty thirdparty
         rmdir panda3d-1.10.16
         (cd thirdparty/darwin-libs-a && rm -rf rocket)
+        (cd thirdparty/darwin-libs-a && rm -rf openexr)
 
     - name: Set up XCode (macOS)
       if: runner.os == 'macOS'
       run: sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer
 
+    - name: Configure headless OpenGL
+      if: matrix.os == 'ubuntu-24.04'
+      run: |
+        echo "LIBGL_ALWAYS_SOFTWARE=1" >> $GITHUB_ENV
+        echo "EGL_PLATFORM=surfaceless" >> $GITHUB_ENV
+        echo "EGL_LOG_LEVEL=debug" >> $GITHUB_ENV
+        mkdir -p built/etc
+        mkdir -p built_dbl/etc
+        echo "load-display p3headlessgl" >> built/etc/ci.prc
+        echo "load-display p3headlessgl" >> built_dbl/etc/ci.prc
+
+    - name: Set up Python 3.15
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.15'
+    - name: Build Python 3.15
+      shell: bash
+      run: |
+        python makepanda/makepanda.py --git-commit=${{github.sha}} --outputdir=built --everything --no-eigen --python-incdir="$pythonLocation/include" --python-libdir="$pythonLocation/lib" --verbose --threads=4 --windows-sdk=10 --msvc-version=14.3
+    - name: Test Python 3.15
+      shell: bash
+      run: |
+        python -m pip install -r requirements-test.txt
+        PYTHONPATH=built LD_LIBRARY_PATH=built/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built/lib python -m pytest
+
+    - name: Set up Python 3.14
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.14'
+    - name: Build Python 3.14
+      shell: bash
+      run: |
+        python makepanda/makepanda.py --git-commit=${{github.sha}} --outputdir=built --everything --no-eigen --python-incdir="$pythonLocation/include" --python-libdir="$pythonLocation/lib" --verbose --threads=4 --windows-sdk=10 --msvc-version=14.3
+    - name: Test Python 3.14
+      shell: bash
+      run: |
+        python -m pip install -r requirements-test.txt
+        PYTHONPATH=built LD_LIBRARY_PATH=built/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built/lib python -m pytest
+
     - name: Set up Python 3.13
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: '3.13'
     - name: Build Python 3.13
@@ -449,7 +506,7 @@ jobs:
         PYTHONPATH=built LD_LIBRARY_PATH=built/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built/lib python -m pytest
 
     - name: Set up Python 3.12
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: '3.12'
     - name: Build Python 3.12 (double)
@@ -460,14 +517,14 @@ jobs:
       shell: bash
       run: |
         python -m pip install -r requirements-test.txt
-        PYTHONPATH=built_dbl LD_LIBRARY_PATH=built_dbl/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built_dbl/lib python -m pytest
+        PYTHONPATH=built_dbl LD_LIBRARY_PATH=built_dbl/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built_dbl/lib python -m pytest --no-cxx-tests
 
     - name: Make installer
       run: |
         python makepanda/makepackage.py --verbose --lzma --outputdir=built_dbl
 
     - name: Set up Python 3.11
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: '3.11'
     - name: Build Python 3.11
@@ -478,10 +535,10 @@ jobs:
       shell: bash
       run: |
         python -m pip install -r requirements-test.txt
-        PYTHONPATH=built LD_LIBRARY_PATH=built/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built/lib python -m pytest
+        PYTHONPATH=built LD_LIBRARY_PATH=built/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built/lib python -m pytest --no-cxx-tests
 
     - name: Set up Python 3.10
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: '3.10'
     - name: Build Python 3.10
@@ -492,10 +549,10 @@ jobs:
       shell: bash
       run: |
         python -m pip install -r requirements-test.txt
-        PYTHONPATH=built LD_LIBRARY_PATH=built/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built/lib python -m pytest
+        PYTHONPATH=built LD_LIBRARY_PATH=built/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built/lib python -m pytest --no-cxx-tests
 
     - name: Set up Python 3.9
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: '3.9'
     - name: Build Python 3.9
@@ -506,10 +563,10 @@ jobs:
       shell: bash
       run: |
         python -m pip install -r requirements-test.txt
-        PYTHONPATH=built LD_LIBRARY_PATH=built/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built/lib python -m pytest
+        PYTHONPATH=built LD_LIBRARY_PATH=built/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built/lib python -m pytest --no-cxx-tests
 
     - name: Set up Python 3.8
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: '3.8'
     - name: Build Python 3.8
@@ -520,7 +577,7 @@ jobs:
       shell: bash
       run: |
         python -m pip install -r requirements-test.txt
-        PYTHONPATH=built LD_LIBRARY_PATH=built/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built/lib python -m pytest
+        PYTHONPATH=built LD_LIBRARY_PATH=built/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built/lib python -m pytest --no-cxx-tests
 
     - name: Make installer
       run: |
@@ -530,7 +587,7 @@ jobs:
     if: "!contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[ci skip]')"
     runs-on: ubuntu-24.04
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
 
     - name: Install dependencies
       run: |
@@ -538,14 +595,14 @@ jobs:
         sudo apt-get install build-essential ninja-build bison flex nodejs python3-pip
 
     - name: Setup emsdk
-      uses: mymindstorm/setup-emsdk@v14
+      uses: mymindstorm/setup-emsdk@v16
       with:
         version: 4.0.2
         actions-cache-folder: 'emsdk-cache'
 
     - name: Restore Python build cache
       id: cache-emscripten-python-restore
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@v6
       with:
         path: ~/python
         key: cache-emscripten-python-3.12.8
@@ -565,7 +622,7 @@ jobs:
     - name: Save Python build cache
       id: cache-emscripten-python-save
       if: steps.cache-emscripten-python-restore.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: ~/python
         key: ${{ steps.cache-emscripten-python-restore.outputs.cache-primary-key }}
@@ -575,15 +632,20 @@ jobs:
       run: |
         python3 makepanda/makepanda.py --git-commit=${{github.sha}} --target emscripten --python-incdir=~/python/usr/local/include --python-libdir=~/python/usr/local/lib --static --everything --no-pandatool --no-deploytools --verbose --threads=4
 
-    - name: Install test dependencies
+    - name: Run C++ tests in node.js
+      shell: bash
+      run: |
+        node built/bin/run_cxx_tests.js
+
+    - name: Install pytest dependencies
       shell: bash
       run: |
         python3 -m pip install -t ~/python/usr/local/lib/python3.12/site-packages -r requirements-test.txt
 
-    - name: Test in node.js
+    - name: Run Python tests in node.js
       shell: bash
       run: |
-        PYTHONHOME=~/python/usr/local PYTHONPATH=built node built/bin/run_tests.js tests
+        PYTHONHOME=~/python/usr/local PYTHONPATH=built node built/bin/run_pytest.js --no-cxx-tests tests
 
   android:
     if: "!contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[ci skip]')"
@@ -619,10 +681,10 @@ jobs:
 
     runs-on: ${{ matrix.runner }}
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
 
     - name: Setup Android SDK
-      uses: android-actions/setup-android@v3
+      uses: android-actions/setup-android@v4
       with:
         packages: 'tools platform-tools platforms;android-21 ndk;${{ matrix.ndk-version }}'
 
@@ -630,13 +692,13 @@ jobs:
       run: |
         echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/${{ matrix.ndk-version }}" >> $GITHUB_ENV
 
-    - uses: actions/setup-python@v6
+    - uses: actions/setup-python@v7
       with:
         python-version: '3.13'
 
     - name: Restore Python build cache
       id: cache-android-python-restore
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@v6
       with:
         path: ~/python-prefix
         key: cache-android-python-3.13.9-${{ matrix.android-abi }}-ndk${{ matrix.ndk-version }}
@@ -655,14 +717,14 @@ jobs:
     - name: Save Python build cache
       id: cache-android-python-save
       if: steps.cache-android-python-restore.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: ~/python-prefix
         key: ${{ steps.cache-android-python-restore.outputs.cache-primary-key }}
 
     - name: Restore thirdparty build cache
       id: cache-android-thirdparty-restore
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@v6
       with:
         path: ./thirdparty
         key: cache-android-thirdparty-935c80380ca171e08587c570e9dad678d29db3c8-${{ matrix.android-abi }}-ndk${{ matrix.ndk-version }}
@@ -694,7 +756,7 @@ jobs:
     - name: Save thirdparty build cache
       id: cache-android-thirdparty-save
       if: steps.cache-android-thirdparty-restore.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: ./thirdparty
         key: ${{ steps.cache-android-thirdparty-restore.outputs.cache-primary-key }}
@@ -726,7 +788,8 @@ jobs:
         profile: pixel_6
         script: |
           adb shell "rm -rf /data/local/tmp/panda3d-tests"
-          adb push built/bin/run_tests /data/local/tmp/panda3d-tests/run_tests
+          adb push built/bin/run_cxx_tests /data/local/tmp/panda3d-tests/run_cxx_tests
+          adb push built/bin/run_pytest /data/local/tmp/panda3d-tests/run_pytest
           adb shell "mkdir /data/local/tmp/panda3d-tests/lib"
           adb push built/lib/*.so /data/local/tmp/panda3d-tests/lib
           adb push ~/python-prefix/lib/*.so /data/local/tmp/panda3d-tests/lib
@@ -736,4 +799,5 @@ jobs:
           adb push built/models /data/local/tmp/panda3d-tests/models
           adb push built/etc /data/local/tmp/panda3d-tests/etc
           adb push tests /data/local/tmp/panda3d-tests/tests
-          adb shell "cd /data/local/tmp/panda3d-tests && LD_LIBRARY_PATH=/data/local/tmp/panda3d-tests/lib PYTHONPATH=/data/local/tmp/panda3d-tests/lib/python3.13/site-packages ./run_tests -v tests"
+          adb shell "cd /data/local/tmp/panda3d-tests && LD_LIBRARY_PATH=/data/local/tmp/panda3d-tests/lib ./run_cxx_tests"
+          adb shell "cd /data/local/tmp/panda3d-tests && LD_LIBRARY_PATH=/data/local/tmp/panda3d-tests/lib PYTHONPATH=/data/local/tmp/panda3d-tests/lib/python3.13/site-packages ./run_pytest --no-cxx-tests -v tests"

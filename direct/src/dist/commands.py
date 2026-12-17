@@ -181,6 +181,11 @@ def find_spec(fullname, path=None, target=None):
     if spec:
         spec.has_location = True
         spec.origin = sys.executable
+        state = getattr(spec, 'loader_state', None)
+        if state is not None:
+            state.filename = sys.executable
+        if spec.submodule_search_locations:
+            del spec.submodule_search_locations[:]
     return spec
 
 def get_data(path):
@@ -189,6 +194,29 @@ def get_data(path):
 
 FrozenImporter.find_spec = find_spec
 FrozenImporter.get_data = get_data
+
+# Also fix up the frozen modules that were already imported during startup,
+# before this site.py had a chance to patch FrozenImporter.  This is only
+# needed on Python 3.11+, which sets __file__ and __path__ of frozen modules
+# to locations in the stdlib directory.
+if sys.version_info >= (3, 11):
+    _mod = _spec = _state = _path = None
+    for _mod in list(sys.modules.values()):
+        _spec = getattr(_mod, '__spec__', None)
+        if _spec is not None and _spec.loader is FrozenImporter:
+            _spec.origin = sys.executable
+            _spec.has_location = True
+            _state = getattr(_spec, 'loader_state', None)
+            if _state is not None:
+                _state.filename = sys.executable
+            if getattr(_mod, '__file__', None) is not None:
+                _mod.__file__ = sys.executable
+            if _spec.submodule_search_locations:
+                del _spec.submodule_search_locations[:]
+            _path = getattr(_mod, '__path__', None)
+            if _path and isinstance(_path, list):
+                del _path[:]
+    del _mod, _spec, _state, _path
 """
 
 SITE_PY_ANDROID = """
@@ -315,16 +343,13 @@ class build_apps(setuptools.Command):
         self.icons = {}
         self.platforms = [
             'manylinux2014_x86_64',
-            'macosx_10_9_x86_64',
+            'macosx_10_13_x86_64',
             'win_amd64',
         ]
 
         if sys.version_info >= (3, 14):
             # This version of Python is only available for 10.15+.
             self.platforms[1] = 'macosx_10_15_x86_64'
-        elif sys.version_info >= (3, 13):
-            # This version of Python is only available for 10.13+.
-            self.platforms[1] = 'macosx_10_13_x86_64'
 
         self.plugins = []
         self.embed_prc_data = True
@@ -713,26 +738,18 @@ class build_apps(setuptools.Command):
             if platform.startswith('macosx_10_13_') and sys.version_info >= (3, 14):
                 new_platform = platform.replace('macosx_10_13_', 'macosx_10_15_')
                 self.announce('This error likely occurs because {} is not a supported target as of Python 3.14.\nChange the target platform to {} instead.'.format(platform, new_platform), distutils.log.ERROR)
-            elif platform.startswith('macosx_10_9_') and sys.version_info >= (3, 13):
+            elif platform.startswith('macosx_10_9_') or platform.startswith('macosx_10_6_'):
                 if sys.version_info >= (3, 14):
-                    new_platform = platform.replace('macosx_10_9_', 'macosx_10_15_')
+                    new_platform = 'macosx_10_15_' + platform[12:]
                 else:
-                    new_platform = platform.replace('macosx_10_9_', 'macosx_10_13_')
-                self.announce('This error likely occurs because {} is not a supported target as of Python 3.13.\nChange the target platform to {} instead.'.format(platform, new_platform), distutils.log.ERROR)
+                    new_platform = 'macosx_10_13_' + platform[12:]
+                self.announce('This error likely occurs because {} is no longer supported.\nChange the target platform to {} instead.'.format(platform, new_platform), distutils.log.ERROR)
             elif platform.startswith('manylinux2010_') and sys.version_info >= (3, 11):
                 new_platform = platform.replace('manylinux2010_', 'manylinux2014_')
                 self.announce('This error likely occurs because {} is not a supported target as of Python 3.11.\nChange the target platform to {} instead.'.format(platform, new_platform), distutils.log.ERROR)
             elif platform.startswith('manylinux1_') and sys.version_info >= (3, 10):
                 new_platform = platform.replace('manylinux1_', 'manylinux2014_')
                 self.announce('This error likely occurs because {} is not a supported target as of Python 3.10.\nChange the target platform to {} instead.'.format(platform, new_platform), distutils.log.ERROR)
-            elif platform.startswith('macosx_10_6_') and sys.version_info >= (3, 8):
-                if sys.version_info >= (3, 14):
-                    new_platform = platform.replace('macosx_10_6_', 'macosx_10_15_')
-                elif sys.version_info >= (3, 13):
-                    new_platform = platform.replace('macosx_10_6_', 'macosx_10_13_')
-                else:
-                    new_platform = platform.replace('macosx_10_6_', 'macosx_10_9_')
-                self.announce('This error likely occurs because {} is not a supported target as of Python 3.8.\nChange the target platform to {} instead.'.format(platform, new_platform), distutils.log.ERROR)
             raise
 
         # Return a list of paths to the downloaded whls
@@ -803,7 +820,7 @@ class build_apps(setuptools.Command):
             'CFBundlePackageType': 'APPL',
             'CFBundleSignature': '', #TODO
             'CFBundleExecutable': self.macos_main_app,
-            'NSHighResolutionCapable': 'True',
+            'NSHighResolutionCapable': True,
         }
 
         icon = self.icon_objects.get(
