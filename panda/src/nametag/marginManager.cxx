@@ -14,6 +14,7 @@
 #include "indent.h"
 
 #include <algorithm>
+#include <random>
 
 TypeHandle MarginManager::_type_handle;
 
@@ -366,7 +367,7 @@ update() {
       // If the popup wants to hide itself, we can oblige it right
       // away.
       hide(info._cell_index);
-      
+
     } else if (info._wants_visible && !popup->is_visible()) {
       // This popup wants to reveal itself; we'll have to defer that
       // request for a bit until we've looked at all the popups.
@@ -436,7 +437,7 @@ cull_callback(CullTraverser *, CullTraverserData &) {
 ////////////////////////////////////////////////////////////////////
 //     Function: MarginManager::write
 //       Access: Published, Virtual
-//  Description: 
+//  Description:
 ////////////////////////////////////////////////////////////////////
 void MarginManager::
 write(std::ostream &out, int indent_level) const {
@@ -482,7 +483,13 @@ show_visible_no_conflict() {
   }
 
   // Randomize the list, so we'll pull the cells out in random order.
-  random_shuffle(empty_cells.begin(), empty_cells.end());
+  std::random_device rd;
+  std::mt19937 gen(rd());
+  for (std::size_t i = empty_cells.size() - 1; i > 0; --i) {
+    std::uniform_int_distribution<std::size_t> dist(0, i);
+    std::size_t j = dist(rd);
+    std::swap(empty_cells[i], empty_cells[j]);
+  }
 
   // Now find a home for each popup that needs one.
   Popups::iterator pi;
@@ -552,7 +559,13 @@ show_visible_resolve_conflict() {
   }
 
   // Randomize the list, so we'll pull the cells out in random order.
-  random_shuffle(empty_cells.begin(), empty_cells.end());
+  std::random_device rd;
+  std::mt19937 gen(rd());
+  for (std::size_t i = empty_cells.size() - 1; i > 0; --i) {
+    std::uniform_int_distribution<std::size_t> dist(0, i);
+    std::size_t j = dist(rd);
+    std::swap(empty_cells[i], empty_cells[j]);
+  }
 
 
   // And place all the cells from the head of the wants-visible list.
